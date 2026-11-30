@@ -71,9 +71,9 @@ function authorizationPage() {
 document.addEventListener('input', event => {
   if (event.target.id !== 'authorization-search') return;
   const query = event.target.value.trim().toLowerCase();
-  let shown = 0;
-  document.querySelectorAll('[data-category-search]').forEach(row => { row.hidden = !row.dataset.categorySearch.includes(query); if (!row.hidden) shown++; });
-  document.getElementById('authorization-no-results').hidden = shown > 0;
+  const table = document.querySelector('.authorization-table');
+  DocuflowDataTable.get(table)?.setFilter(row => row.element.dataset.categorySearch.includes(query));
+  document.getElementById('authorization-no-results').hidden = true;
 });
 
 function showCopyAuthorization() {

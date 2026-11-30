@@ -52,7 +52,7 @@ const modal = document.getElementById('modal');
 const pdfSelections = new WeakMap();
 const searchableSelects = new WeakMap();
 const formatRevision = value => String(Math.max(0, Math.trunc(Number(value) || 0)));
-let db, currentUser, page = 1, filter = { search: '', type: '', department: '', category: '' }, createMode = 'create', adminTab = 'users', toastTimer;
+let db, currentUser, filter = { search: '', type: '', department: '', category: '' }, createMode = 'create', adminTab = 'users', toastTimer;
 
 function seedDatabase() {
   const departments = [{ id: 'eng', name: 'Engineering', code: 'ENG' }, { id: 'prod', name: 'Production', code: 'PRD' }, { id: 'qa', name: 'Quality Assurance', code: 'QA' }, { id: 'maint', name: 'Maintenance', code: 'MTC' }];
@@ -262,8 +262,9 @@ function render() {
   document.getElementById('revise-source')?.addEventListener('change', event => renderRevisionFields(event.target.value));
   document.title = `${title} — PT Century Batteries Indonesia`;
   bindFilters();
-  if(route==='approvals')updateApprovalListResults();
   enhanceSelects(app);
+  mountAppDataTables(app);
+  if(route==='approvals')updateApprovalListResults();
   syncDocumentSource(document.getElementById('document-form'));
   if (route.startsWith('workbook-')) mountWorkbookEditor(route.slice(9));
 }
@@ -323,28 +324,23 @@ const canEditDocument = doc => DocumentWorkflow.canEdit(db, currentUser, doc);
 const canDeleteDocument = doc => doc?.entityType !== 'request' && !doc.requestArchive && isAdmin() && canRead(doc) && !db.documentRequests.some(request => request.sourceId === doc.id || request.publishedDocumentId === doc.id) && !db.documents.some(d => d.supersedesId === doc.id);
 
 function documentTable(rows) {
-  const perPage = 8;
-  const totalPages = Math.max(1, Math.ceil(rows.length / perPage));
-  page = Math.max(1, Math.min(page, totalPages));
-  const start = (page - 1) * perPage;
   return `<div class="table-scroll" tabindex="0" role="region" aria-label="Tabel daftar dokumen; geser untuk melihat seluruh kolom"><table class="document-table" role="table">
     <caption class="visually-hidden">Daftar dokumen workspace</caption>
     <thead role="rowgroup"><tr role="row">${['No', 'Nama Dokumen', 'Nomor Dokumen', 'Jenis Dokumen', 'Departement', 'Revisi', 'Tanggal Efektif', 'Aksi'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
-    <tbody role="rowgroup">${rows.slice(start, start + perPage).map((d, index) => `<tr role="row">
-      <td class="index-cell" data-label="No" role="cell">${start + index + 1}</td>
+    <tbody role="rowgroup">${rows.map((d, index) => `<tr role="row">
+      <td class="index-cell" data-label="No" role="cell">${index + 1}</td>
       <td class="name-cell" role="cell"><div class="doc-cell"><span class="file-icon">${icon('document')}</span><button class="doc-title" data-action="detail" data-id="${esc(d.id)}">${esc(d.title)}</button><span class="document-category">${esc(categoryName(d.categoryId))}</span></div></td>
       <td class="number-cell" data-label="Nomor Dokumen" role="cell">${esc(d.code)}</td>
       <td class="type-cell" data-label="Jenis Dokumen" role="cell">${esc(d.type)}</td>
       <td class="department-cell" data-label="Departement" role="cell">${esc(departmentName(d.departmentId))}</td>
       <td class="revision-cell" data-label="Revisi" role="cell">Rev. ${formatRevision(d.revision)}</td>
-      <td class="effective-cell" data-label="Tanggal Efektif" role="cell">${d.effectiveDate ? dateLabel(d.effectiveDate) : '—'}</td>
+      <td class="effective-cell" data-label="Tanggal Efektif" role="cell" data-sort-value="${esc(d.effectiveDate || '')}">${d.effectiveDate ? dateLabel(d.effectiveDate) : '—'}</td>
       <td class="actions-cell" data-label="Aksi" role="cell"><div class="row-actions">
         <button class="table-action" data-action="${isPdfAttachment(d.attachment) ? 'preview-pdf' : d.workbookKey ? 'open-workbook' : 'detail'}" data-id="${esc(d.id)}" aria-label="View ${esc(d.title)}" title="${isPdfAttachment(d.attachment) ? 'Buka PDF di tab baru' : 'Lihat detail dokumen'}">${icon('eye')} View</button>
         <button class="table-action edit" data-action="edit-document" data-id="${esc(d.id)}" aria-label="Edit ${esc(d.title)}" ${canRequestRevision(d) ? '' : 'disabled'} title="${canRequestRevision(d) ? 'Ajukan update dokumen' : 'Dokumen ini tidak dapat diedit oleh akun Anda'}">${icon('edit')} Ajukan Update</button>
         ${isAdmin() ? `<button class="table-action delete" data-action="delete-doc" data-id="${esc(d.id)}" aria-label="Delete ${esc(d.title)}" ${canDeleteDocument(d) ? '' : 'disabled'} title="${canDeleteDocument(d) ? 'Hapus dokumen' : 'Izin tidak tersedia atau dokumen masih dirujuk oleh revisi lain'}">${icon('trash')} Delete</button>` : ''}
       </div></td>
-    </tr>`).join('') || `<tr><td class="empty-cell" colspan="8"><div class="empty" role="status">${icon('folder')}<h3>Belum ada dokumen</h3><p>Coba ubah filter pencarian atau buat dokumen pertama Anda.</p></div></td></tr>`}</tbody></table></div>
-    <div class="table-footer"><span role="status">Menampilkan ${rows.length ? start + 1 : 0}–${Math.min(start + perPage, rows.length)} dari ${rows.length} dokumen</span><nav class="pages" aria-label="Halaman daftar dokumen"><button data-action="page" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''} aria-label="Halaman sebelumnya">${icon('left')}</button>${Array.from({ length: totalPages }, (_, i) => i + 1).filter(n => n === 1 || n === totalPages || Math.abs(n - page) <= 1).map(n => `<button class="${page === n ? 'active' : ''}" data-action="page" data-page="${n}" aria-label="Halaman ${n}" ${page === n ? 'aria-current="page"' : ''}>${n}</button>`).join('')}<button data-action="page" data-page="${page + 1}" ${page >= totalPages ? 'disabled' : ''} aria-label="Halaman berikutnya">${icon('right')}</button></nav></div>`;
+    </tr>`).join('')}</tbody></table></div>`;
 }
 
 function filterChoices(key) {
@@ -365,9 +361,31 @@ function filterCombobox(key, label, placeholder) {
 
 function updateDocumentResults() {
   const rows = filteredDocuments(currentRoute());
-  page = 1;
   document.getElementById('table-results').innerHTML = documentTable(rows);
   document.getElementById('document-count').textContent = `(${rows.length})`;
+  mountAppDataTables(document.getElementById('table-results'));
+}
+
+function mountAppDataTables(root) {
+  const route = currentRoute();
+  root.querySelectorAll('.table-scroll > table:not(.workbook-sheet)').forEach((table, index) => {
+    const documents = table.classList.contains('document-table');
+    const approval = table.classList.contains('approval-table');
+    const authorization = table.classList.contains('authorization-table');
+    DocuflowDataTable.enhance(table, {
+      key: `${currentUser.id}:${route}:${route === 'users' ? adminTab : ''}:${index}`,
+      filename: 'docuflow-' + route.replace(/[^a-z0-9-]/gi, '-'),
+      externalSearch: documents || approval || authorization,
+      filtered: documents && Object.values(filter).some(Boolean),
+      selectable: !authorization,
+      sizeLabel: approval ? 'Dokumen per halaman' : 'Baris per halaman',
+      emptyMessage: documents ? 'Coba ubah filter pencarian atau buat dokumen pertama Anda.' : approval ? 'Coba kata kunci lain atau reset pencarian dan status.' : undefined,
+      onResetSearch: documents ? () => document.querySelector('[data-action="reset-filters"]').click() : approval ? () => document.querySelector('[data-approval-reset]').click() : authorization ? () => {
+        const input = document.getElementById('authorization-search');
+        input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus();
+      } : undefined
+    });
+  });
 }
 
 function closeFilterCombos(except = null) {
@@ -972,7 +990,6 @@ document.addEventListener('click', event => {
     case 'sidebar': setSidebarOpen(true); break;
     case 'close-sidebar': setSidebarOpen(false); break;
     case 'add-document': openCreateDocumentModal(); break;
-    case 'page': page = Number(target.dataset.page); render(); document.querySelector('.pages [aria-current="page"]')?.focus(); break;
     case 'detail': showDetail(id); break;
     case 'toggle-form-select': {
       const select = target.closest('.form-combobox')?.querySelector('select');
@@ -1005,7 +1022,7 @@ document.addEventListener('click', event => {
       else toast('Pilih file PDF yang valid terlebih dahulu.', true);
       break;
     }
-    case 'reset-filters': filter = { search: '', type: '', department: '', category: '' }; page = 1; render(); document.querySelector('[data-action=reset-filters]')?.focus(); break;
+    case 'reset-filters': filter = { search: '', type: '', department: '', category: '' }; render(); document.querySelector('[data-action=reset-filters]')?.focus(); break;
     case 'create-mode': createMode = target.dataset.mode; render(); document.querySelector('.mode-switch [aria-pressed="true"]')?.focus(); break;
     case 'revise-doc': { modal.close(); createMode = 'revise'; history.replaceState(null, '', '#create'); render(); const select = document.getElementById('revise-source'); select.value = id; renderRevisionFields(id); break; }
     case 'edit-document':
@@ -1064,7 +1081,7 @@ document.addEventListener('click', event => {
     case 'edit-admin': showAdminForm(id); break;
     case 'profile': { const existing = document.querySelector('.profile-menu'); if (existing) { closeProfile(); break; } const el = document.createElement('div'); el.id = 'profile-menu'; el.className = 'profile-menu'; el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Profil pengguna'); el.innerHTML = `<strong>${esc(currentUser.name)}</strong><p>${esc(currentUser.email)}<br>${esc(departmentName(currentUser.departmentId))}<br>${esc(sectionName(currentUser.sectionId))}</p><button class="btn btn-secondary" data-action="signature-profile">Tanda Tangan Saya</button><button class="btn btn-secondary" data-action="logout">${icon('logout')} Keluar dari workspace</button>`; document.querySelector('.topbar').appendChild(el); target.setAttribute('aria-expanded', 'true'); el.querySelector('button').focus(); break; }
     case 'signature-profile': showSignatureForm(); break;
-    case 'logout': try { localStorage.removeItem(SESSION_KEY); } catch {} currentUser = null; page = 1; createMode = 'create'; adminTab = 'users'; requestListTab = 'incoming'; approvalListSearch = ''; approvalListStatus = ''; approvalListPage = 1; approvalListPageSize = 10; filter = { search: '', type: '', department: '', category: '' }; modal.close(); renderLogin(); break;
+    case 'logout': try { localStorage.removeItem(SESSION_KEY); } catch {} currentUser = null; createMode = 'create'; adminTab = 'users'; requestListTab = 'incoming'; approvalListSearch = ''; approvalListStatus = ''; filter = { search: '', type: '', department: '', category: '' }; modal.close(); renderLogin(); break;
   }
 });
 
@@ -1113,7 +1130,7 @@ modal.addEventListener('close', () => {
   if (!modal.open) { modal.replaceChildren(); modal.className = ''; }
 });
 modal.addEventListener('click', event => { if (event.target === modal) { const rect = modal.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) modal.close(); } });
-window.addEventListener('hashchange', () => { page = 1; render(); window.scrollTo(0, 0); document.getElementById('main-content')?.focus({ preventScroll: true }); });
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); document.getElementById('main-content')?.focus({ preventScroll: true }); });
 window.addEventListener('storage', event => {
   if (![DB_KEY, SESSION_KEY].includes(event.key) || !event.key) return;
   try { db = loadDatabase(); currentUser = db.users.find(u => u.id === localStorage.getItem(SESSION_KEY)); modal.close(); render(); } catch { toast('Data browser berubah dan tidak dapat dibaca. Muat ulang halaman.', true); }

@@ -8,7 +8,7 @@ const context=vm.createContext({document:{addEventListener(){}},DocumentWorkflow
 vm.runInContext(fs.readFileSync(require.resolve('../dist/document-requests.js'),'utf8'),context);
 const request={title:'Instruksi Baterai',code:'IK-009',requesterId:'author',status:'in_review',reviewRound:2,approverIds:['reviewer','qa'],reviews:[{round:1,userId:'reviewer',status:'approved'},{round:2,userId:'reviewer',status:'pending'},{round:2,userId:'qa',status:'approved'}]};
 test('pagination bounds pages and handles empty and partial last pages',()=>{
-  const bounds=(...args)=>JSON.parse(JSON.stringify(context.approvalPageWindow(...args)));
+  const bounds=(...args)=>{const {size,...bounds}=require('../dist/data-table-core.js').pageWindow(...args);return bounds;};
   assert.deepEqual(bounds(23,1,10),{page:1,pages:3,start:0,end:10});
   assert.deepEqual(bounds(23,3,10),{page:3,pages:3,start:20,end:23});
   assert.deepEqual(bounds(3,9,10),{page:1,pages:1,start:0,end:3});
